@@ -1,28 +1,25 @@
 {
-  "name": "storyengine",
+  "name": "storyengine2",
+  "version": "0.1.0",
   "private": true,
-  "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev:api": "deno run dev",
-    "dev:vite": "deno run -A npm:vite",
-    "build": "deno run -A npm:vite build",
-    "server:start": "deno run -A --watch ./src/api/main.ts",
-    "serve": "deno run build && deno run server:start",
-    "preview": "vite preview"
+    "dev": "node --env-file=.env server.js & vite",
+    "build": "vite build",
+    "start": "node --env-file=.env server.js"
   },
   "dependencies": {
-    "@deno/vite-plugin": "^1.0.5",
-    "dompurify": "^3.3.0",
-    "marked": "^16.4.1",
-    "vue": "^3.5.22"
+    "cors": "^2.8.6",
+    "express": "^5.2.1",
+    "react": "^19.2.4",
+    "react-dom": "^19.2.4",
+    "react-markdown": "^10.1.0"
   },
   "devDependencies": {
-    "@types/node": "^24.6.0",
-    "@vitejs/plugin-vue": "^6.0.1",
-    "@vue/tsconfig": "^0.8.1",
-    "typescript": "~5.9.3",
-    "vite": "^7.1.7",
-    "vue-tsc": "^3.1.0"
+    "@tailwindcss/typography": "^0.5.19",
+    "@tailwindcss/vite": "^4.2.2",
+    "@vitejs/plugin-react": "^6.0.1",
+    "tailwindcss": "^4.2.2",
+    "vite": "^8.0.3"
   }
 }

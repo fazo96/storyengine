@@ -1,4 +1,2 @@
-node_modules
-dist
-
-storyengine.sqlite
+data/
+node_modules/
