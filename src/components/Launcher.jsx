@@ -71,61 +71,10 @@ export default function Launcher({ onStartGame, onResumeGame }) {
   return (
     <div className="min-h-screen bg-gray-900 flex items-center justify-center p-4">
       <div className="w-full max-w-lg space-y-8">
-        <h1 className="text-white font-bold text-3xl text-center">StoryEngine</h1>
-
-        {/* Available Carts */}
-        <section className="space-y-3">
-          <h2 className="text-gray-400 text-sm font-semibold uppercase tracking-wide">Available Carts</h2>
-          {carts.length === 0 ? (
-            <p className="text-gray-500 text-sm">No cart files found in content/</p>
-          ) : (
-            carts.map((cart) => (
-              <div key={cart.filename} className="bg-gray-800 rounded-lg p-4 space-y-2">
-                <div className="flex gap-3 items-start">
-                  {cart.image ? (
-                    <img
-                      src={cart.image.startsWith("data:") ? cart.image : `data:image/png;base64,${cart.image}`}
-                      alt=""
-                      className="w-24 h-24 rounded object-cover flex-shrink-0"
-                    />
-                  ) : (
-                    <div className="w-24 h-24 rounded bg-gray-700 flex items-center justify-center flex-shrink-0">
-                      <span className="text-gray-500 text-lg">?</span>
-                    </div>
-                  )}
-                  <div className="min-w-0">
-                    <h3 className="text-white font-semibold">{cart.name || cart.filename}</h3>
-                    {cart.description && (
-                      <p className="text-gray-400 text-sm">{cart.description}</p>
-                    )}
-                  </div>
-                </div>
-                <div className="flex gap-2 justify-end">
-                  <button
-                    onClick={() => handleDownload(cart.filename)}
-                    className="text-gray-400 hover:text-white text-sm px-3 py-1 rounded border border-gray-600 hover:border-gray-400 transition"
-                  >
-                    Download
-                  </button>
-                  <button
-                    onClick={() => handlePlay(cart)}
-                    className="bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold px-4 py-1 rounded transition"
-                  >
-                    Play
-                  </button>
-                </div>
-              </div>
-            ))
-          )}
-        </section>
-
-        {/* Upload */}
-        <button
-          onClick={handleUpload}
-          className="w-full border-2 border-dashed border-gray-600 hover:border-gray-400 text-gray-400 hover:text-white rounded-lg py-3 text-sm transition"
-        >
-          Upload a Cart File
-        </button>
+        <div className="flex flex-col items-center gap-3">
+          <img src="/icon.jpg" alt="StoryEngine" className="w-40 h-40 rounded-2xl" />
+          <h1 className="text-white font-bold text-3xl">StoryEngine</h1>
+        </div>
 
         {/* Saved Games */}
         <section className="space-y-3">
@@ -173,6 +122,60 @@ export default function Launcher({ onStartGame, onResumeGame }) {
                     className="bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold px-4 py-1 rounded transition"
                   >
                     Resume
+                  </button>
+                </div>
+              </div>
+            ))
+          )}
+        </section>
+
+        {/* Upload */}
+        <button
+          onClick={handleUpload}
+          className="w-full border-2 border-dashed border-gray-600 hover:border-gray-400 text-gray-400 hover:text-white rounded-lg py-3 text-sm transition"
+        >
+          Upload a Cart File
+        </button>
+
+        {/* Available Carts */}
+        <section className="space-y-3">
+          <h2 className="text-gray-400 text-sm font-semibold uppercase tracking-wide">Available Carts</h2>
+          {carts.length === 0 ? (
+            <p className="text-gray-500 text-sm">No cart files found in content/</p>
+          ) : (
+            carts.map((cart) => (
+              <div key={cart.filename} className="bg-gray-800 rounded-lg p-4 space-y-2">
+                <div className="flex gap-3 items-start">
+                  {cart.image ? (
+                    <img
+                      src={cart.image.startsWith("data:") ? cart.image : `data:image/png;base64,${cart.image}`}
+                      alt=""
+                      className="w-24 h-24 rounded object-cover flex-shrink-0"
+                    />
+                  ) : (
+                    <div className="w-24 h-24 rounded bg-gray-700 flex items-center justify-center flex-shrink-0">
+                      <span className="text-gray-500 text-lg">?</span>
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <h3 className="text-white font-semibold">{cart.name || cart.filename}</h3>
+                    {cart.description && (
+                      <p className="text-gray-400 text-sm">{cart.description}</p>
+                    )}
+                  </div>
+                </div>
+                <div className="flex gap-2 justify-end">
+                  <button
+                    onClick={() => handleDownload(cart.filename)}
+                    className="text-gray-400 hover:text-white text-sm px-3 py-1 rounded border border-gray-600 hover:border-gray-400 transition"
+                  >
+                    Download
+                  </button>
+                  <button
+                    onClick={() => handlePlay(cart)}
+                    className="bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold px-4 py-1 rounded transition"
+                  >
+                    Play
                   </button>
                 </div>
               </div>
