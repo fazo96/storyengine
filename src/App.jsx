@@ -27,7 +27,7 @@ export default function App() {
   }, []);
 
   const persistSession = (msgs, prompt, lb) => {
-    if (!sessionId || !cart) return;
+    if (!sessionId || !cart || msgs.length <= 1) return;
     clearTimeout(saveTimeout.current);
     saveTimeout.current = setTimeout(() => {
       fetch(`/api/sessions/${sessionId}`, {
@@ -148,7 +148,7 @@ export default function App() {
         const response = await fetch("/api/chat", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ messages: updatedMessages, systemPrompt, model: settings.model, lorebook }),
+          body: JSON.stringify({ messages: updatedMessages, systemPrompt, model: settings.model, lorebook, sessionId }),
         });
 
         if (!response.ok) throw new Error("API request failed");
@@ -256,7 +256,6 @@ export default function App() {
 
   const compactSession = useCallback(async () => {
     setIsCompacting(true);
-    // Immediately show a streaming compaction message
     setMessages([{ role: "assistant", content: "", compaction: true }]);
     try {
       const response = await fetch("/api/compact", {
@@ -341,6 +340,7 @@ export default function App() {
         title={cart?.name}
         onTitleChange={handleTitleChange}
         lorebook={lorebook}
+        sessionId={sessionId}
       />
       {showSettings && (
         <SettingsModal

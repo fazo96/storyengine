@@ -22,12 +22,16 @@ function StreamingCursor() {
   );
 }
 
-function LorebookImg({ src, alt, lorebook, node, ...props }) {
+function LorebookImg({ src, alt, lorebook, sessionId, node, ...props }) {
   if (src?.startsWith("lorebook:")) {
     const entryName = decodeURIComponent(src.slice("lorebook:".length)).trim();
     const entry = lorebook?.find((e) => e.name.toLowerCase() === entryName.toLowerCase());
-    if (entry?.image) {
-      return <img src={entry.image} alt={alt || entryName} className="rounded-lg max-w-full" />;
+    if (entry?.imageUrl) {
+      return <img src={entry.imageUrl} alt={alt || entryName} className="rounded-lg max-w-full" />;
+    }
+    if (entry?.hasImage && sessionId) {
+      const url = `/api/sessions/${sessionId}/lorebook/${encodeURIComponent(entry.name)}/image`;
+      return <img src={url} alt={alt || entryName} className="rounded-lg max-w-full" />;
     }
     return null;
   }
@@ -47,13 +51,11 @@ function parseCharTags(text) {
   const segments = [];
   let remaining = text;
 
-  // First pass: extract closed <char name="...">...</char> tags
   const closedRe = /<char\s+name="([^"]+)">([\s\S]*?)<\/char>/g;
   let lastIndex = 0;
   let match;
 
   while ((match = closedRe.exec(remaining)) !== null) {
-    // Text before this tag
     if (match.index > lastIndex) {
       const before = remaining.slice(lastIndex, match.index);
       if (before.trim()) segments.push({ type: "text", content: before });
@@ -62,10 +64,8 @@ function parseCharTags(text) {
     lastIndex = closedRe.lastIndex;
   }
 
-  // Remaining text after all closed tags
   const tail = remaining.slice(lastIndex);
 
-  // Second pass: check if tail contains an unclosed opening tag (streaming)
   const unclosedRe = /<char\s+name="([^"]+)">([\s\S]*)$/;
   const unclosedMatch = tail.match(unclosedRe);
 
@@ -88,16 +88,21 @@ function AvatarPopup({ src, alt, onClose }) {
   );
 }
 
-function CharacterSegment({ name, content, lorebook, markdownComponents, urlTransform, onAvatarClick }) {
+function CharacterSegment({ name, content, lorebook, sessionId, markdownComponents, urlTransform, onAvatarClick }) {
   const entry = lorebook?.find((e) => e.name.toLowerCase() === name.toLowerCase());
-  const avatar = entry?.image;
+  let avatarSrc = null;
+  if (entry?.imageUrl) {
+    avatarSrc = entry.imageUrl;
+  } else if (entry?.hasImage && sessionId) {
+    avatarSrc = `/api/sessions/${sessionId}/lorebook/${encodeURIComponent(entry.name)}/image`;
+  }
 
   return (
     <div className="my-1 first:mt-0 last:mb-0 grid grid-cols-[4.5rem_1fr] gap-2 items-start">
       <div className="flex items-start -mt-0.5">
-        {avatar ? (
-          <button type="button" className="cursor-pointer flex-shrink-0" onClick={() => onAvatarClick(avatar, name)}>
-            <img src={avatar} alt={name} className="w-18 h-18 rounded-md object-cover" />
+        {avatarSrc ? (
+          <button type="button" className="cursor-pointer flex-shrink-0" onClick={() => onAvatarClick(avatarSrc, name)}>
+            <img src={avatarSrc} alt={name} className="w-18 h-18 rounded-md object-cover" />
           </button>
         ) : (
           <div className="w-18 h-18 rounded-md bg-indigo-600 flex items-center justify-center text-xl font-bold text-white flex-shrink-0">
@@ -117,14 +122,14 @@ function CharacterSegment({ name, content, lorebook, markdownComponents, urlTran
   );
 }
 
-export default function MessageBubble({ role, content, thinking, isStreaming, compaction, lorebook }) {
+export default function MessageBubble({ role, content, thinking, isStreaming, compaction, lorebook, sessionId }) {
   const [popupAvatar, setPopupAvatar] = useState(null);
   const isUser = role === "user";
   const isEmpty = !content || content.trim() === "";
   const hasThinking = thinking && thinking.trim() !== "";
   const isActivelyThinking = isStreaming && hasThinking && isEmpty;
   const markdownComponents = {
-    img: (props) => <LorebookImg {...props} lorebook={lorebook} />,
+    img: (props) => <LorebookImg {...props} lorebook={lorebook} sessionId={sessionId} />,
   };
   const urlTransform = (url) => {
     if (url.startsWith("lorebook:")) return url;
@@ -153,7 +158,6 @@ export default function MessageBubble({ role, content, thinking, isStreaming, co
     );
   }
 
-  // For assistant messages, parse character tags
   const segments = !isUser && content ? parseCharTags(content) : null;
   const hasCharTags = segments?.some((s) => s.type === "char");
 
@@ -170,6 +174,7 @@ export default function MessageBubble({ role, content, thinking, isStreaming, co
                 name={seg.name}
                 content={seg.content}
                 lorebook={lorebook}
+                sessionId={sessionId}
                 markdownComponents={markdownComponents}
                 urlTransform={urlTransform}
                 onAvatarClick={(src, alt) => setPopupAvatar({ src, alt })}

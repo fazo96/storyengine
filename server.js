@@ -1,9 +1,10 @@
 import express from "express";
 import cors from "cors";
-import { readFileSync, writeFileSync, existsSync, readdirSync, mkdirSync, unlinkSync } from "fs";
+import { readFileSync, writeFileSync, existsSync, readdirSync, mkdirSync, rmSync, copyFileSync } from "fs";
 import { fileURLToPath } from "url";
-import { dirname, join } from "path";
-import { randomInt, randomUUID } from "crypto";
+import { dirname, join, extname, basename } from "path";
+import { randomInt } from "crypto";
+import AdmZip from "adm-zip";
 
 const app = express();
 const PORT = 3001;
@@ -69,7 +70,7 @@ async function generateImage(prompt, apiKey) {
   return data.data[0].b64_json;
 }
 
-async function executeTool(name, args, lorebook, apiKey) {
+async function executeTool(name, args, lorebook, apiKey, sessionId) {
   if (name === "flip_coin") {
     const result = randomInt(2) === 0 ? "heads" : "tails";
     console.log(`[flip_coin] "${args.action}" → ${result}`);
@@ -83,7 +84,7 @@ async function executeTool(name, args, lorebook, apiKey) {
     }
     console.log(`[lorebook_read] "${args.name}" → found`);
     const result = { name: entry.name, description: entry.description, content: entry.content };
-    if (entry.image) result.image = entry.image;
+    if (entry.hasImage) result.hasImage = true;
     return result;
   }
   if (name === "lorebook_write") {
@@ -99,18 +100,31 @@ async function executeTool(name, args, lorebook, apiKey) {
       lorebook.push(entry);
       console.log(`[lorebook_write] created "${args.name}"`);
     }
-    if (args.image_prompt) {
+    if (args.image_prompt && sessionId) {
       console.log(`[lorebook_write] generating image for "${args.name}"...`);
       try {
         const b64 = await generateImage(args.image_prompt, apiKey);
-        entry.image = `data:image/png;base64,${b64}`;
-        console.log(`[lorebook_write] image generated for "${args.name}" (${entry.image.length} chars)`);
+        const sessionDir = join(sessionsDir, sessionId);
+        if (!existsSync(sessionDir)) mkdirSync(sessionDir, { recursive: true });
+        const imgPath = join(sessionDir, `lorebook_${entry.name}.png`);
+        writeFileSync(imgPath, Buffer.from(b64, "base64"));
+        entry.hasImage = true;
+        console.log(`[lorebook_write] image saved for "${args.name}"`);
+        // Save updated lorebook to session
+        writeFileSync(join(sessionDir, "lorebook.json"), JSON.stringify(lorebook.map(e => ({ name: e.name, description: e.description, content: e.content, hasImage: !!e.hasImage })), null, 2));
+        return {
+          success: true,
+          name: args.name,
+          action: idx !== -1 ? "updated" : "created",
+          hasImage: true,
+          imageUrl: `/api/sessions/${sessionId}/lorebook/${encodeURIComponent(entry.name)}/image`,
+        };
       } catch (err) {
         console.error(`[lorebook_write] image generation failed:`, err);
         return { success: true, name: args.name, action: idx !== -1 ? "updated" : "created", imageError: "Failed to generate image" };
       }
     }
-    return { success: true, name: args.name, action: idx !== -1 ? "updated" : "created", hasImage: !!entry.image };
+    return { success: true, name: args.name, action: idx !== -1 ? "updated" : "created", hasImage: !!entry.hasImage };
   }
   throw new Error(`Unknown tool: ${name}`);
 }
@@ -120,7 +134,7 @@ function buildSystemPrompt(basePrompt, lorebook) {
   if (lorebook.length > 0) {
     section += " Current entries:\n";
     for (const entry of lorebook) {
-      const imgTag = entry.image ? " [img]" : "";
+      const imgTag = entry.hasImage ? " [img]" : "";
       section += `- **${entry.name}**${imgTag}: ${entry.description}\n`;
     }
   } else {
@@ -166,18 +180,21 @@ app.use(express.json({ limit: "10mb" }));
 app.use(express.static(join(__dirname, "dist")));
 
 const contentDir = join(__dirname, "content");
+const includedCartsDir = join(contentDir, "included_carts");
+const customCartsDir = join(contentDir, "custom_carts");
 const sessionsDir = join(__dirname, "data", "sessions");
 const settingsFile = join(__dirname, "data", "settings.json");
 
-function ensureSessionsDir() {
-  if (!existsSync(sessionsDir)) mkdirSync(sessionsDir, { recursive: true });
+function ensureDir(dir) {
+  if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
 }
 
-function parseCart(text) {
+// --- Cart system (folder-based) ---
+
+function parseCartMd(text) {
   const meta = {};
   let body = text;
 
-  // Extract frontmatter
   const fmMatch = text.match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/);
   if (fmMatch) {
     for (const line of fmMatch[1].split("\n")) {
@@ -189,13 +206,11 @@ function parseCart(text) {
     body = fmMatch[2];
   }
 
-  // Split by top-level headings and collect known sections
   const sections = {};
-  const knownHeadings = ["System Prompt", "Scenario", "First Message", "Lorebook", "Image"];
+  const knownHeadings = ["System Prompt", "Scenario", "First Message"];
   let currentSection = null;
-  const lines = body.split("\n");
 
-  for (const line of lines) {
+  for (const line of body.split("\n")) {
     const headingMatch = line.match(/^# (.+)$/);
     if (headingMatch) {
       const heading = headingMatch[1].trim();
@@ -208,44 +223,142 @@ function parseCart(text) {
     }
   }
 
-  // Trim leading/trailing blank lines from each section
   for (const key of Object.keys(sections)) {
     sections[key] = sections[key].join("\n").trim();
-  }
-
-  // Parse lorebook JSON block if present
-  let lorebook = [];
-  if (sections["Lorebook"]) {
-    const jsonMatch = sections["Lorebook"].match(/```json\s*([\s\S]*?)```/);
-    if (jsonMatch) {
-      try {
-        lorebook = JSON.parse(jsonMatch[1]);
-      } catch (e) {
-        console.error("Failed to parse lorebook JSON:", e);
-      }
-    }
   }
 
   return {
     name: meta.name || "",
     description: meta.description || "",
-    image: meta.image || sections["Image"] || "",
     systemPrompt: sections["System Prompt"] || "",
     scenario: sections["Scenario"] || "",
     firstMessage: sections["First Message"] || "",
-    lorebook,
   };
 }
 
+function findCoverFile(dir) {
+  if (!existsSync(dir)) return null;
+  const files = readdirSync(dir);
+  const cover = files.find((f) => /^cover\.(png|jpg|jpeg|webp|gif)$/i.test(f));
+  return cover || null;
+}
+
+function loadCartFromFolder(cartDir, slug, source) {
+  const mdPath = join(cartDir, "STORYENGINE_CART.md");
+  if (!existsSync(mdPath)) return null;
+
+  const text = readFileSync(mdPath, "utf-8");
+  const parsed = parseCartMd(text);
+
+  const cover = findCoverFile(cartDir);
+  const imageUrl = cover ? `/api/carts/${source}/${slug}/cover` : null;
+
+  let lorebook = [];
+  const lbPath = join(cartDir, "lorebook.json");
+  if (existsSync(lbPath)) {
+    try {
+      lorebook = JSON.parse(readFileSync(lbPath, "utf-8"));
+    } catch {}
+  }
+
+  return { slug, source, ...parsed, imageUrl, lorebook };
+}
+
 function listCarts() {
-  if (!existsSync(contentDir)) return [];
-  return readdirSync(contentDir)
-    .filter((f) => f.endsWith(".cart.md"))
-    .map((filename) => {
-      const text = readFileSync(join(contentDir, filename), "utf-8");
-      const parsed = parseCart(text);
-      return { filename, name: parsed.name, description: parsed.description, image: parsed.image };
-    });
+  const carts = [];
+
+  for (const [dir, source] of [[includedCartsDir, "included"], [customCartsDir, "custom"]]) {
+    if (!existsSync(dir)) continue;
+    for (const slug of readdirSync(dir)) {
+      const cartDir = join(dir, slug);
+      if (!existsSync(join(cartDir, "STORYENGINE_CART.md"))) continue;
+      const cart = loadCartFromFolder(cartDir, slug, source);
+      if (cart) carts.push({ slug: cart.slug, source: cart.source, name: cart.name, description: cart.description, imageUrl: cart.imageUrl });
+    }
+  }
+
+  return carts;
+}
+
+// --- Session system (folder-based) ---
+
+function loadSession(id) {
+  const sessionDir = join(sessionsDir, id);
+  const jsonPath = join(sessionDir, "session.json");
+  if (!existsSync(jsonPath)) return null;
+
+  const data = JSON.parse(readFileSync(jsonPath, "utf-8"));
+
+  // Load lorebook
+  const lbPath = join(sessionDir, "lorebook.json");
+  if (existsSync(lbPath)) {
+    try {
+      data.lorebook = JSON.parse(readFileSync(lbPath, "utf-8"));
+    } catch {}
+  }
+  if (!data.lorebook) data.lorebook = [];
+
+  // Set cover image URL if file exists
+  const cover = findCoverFile(sessionDir);
+  if (cover && data.cart) {
+    data.cart.imageUrl = `/api/sessions/${id}/cover`;
+  }
+
+  // Set lorebook image URLs
+  for (const entry of data.lorebook) {
+    const imgFile = readdirSync(sessionDir).find((f) => f.startsWith(`lorebook_${entry.name}.`));
+    if (imgFile) {
+      entry.hasImage = true;
+      entry.imageUrl = `/api/sessions/${id}/lorebook/${encodeURIComponent(entry.name)}/image`;
+    }
+  }
+
+  return data;
+}
+
+function saveSession(id, body) {
+  const sessionDir = join(sessionsDir, id);
+  ensureDir(sessionDir);
+
+  // Copy cart assets (cover image + lorebook images) on first save
+  if (body.cart?.imageUrl && !findCoverFile(sessionDir)) {
+    const match = body.cart.imageUrl.match(/^\/api\/carts\/(included|custom)\/([^/]+)\/cover$/);
+    if (match) {
+      const sourceDir = match[1] === "included" ? includedCartsDir : customCartsDir;
+      const cartDir = join(sourceDir, match[2]);
+      const coverFile = findCoverFile(cartDir);
+      if (coverFile) {
+        copyFileSync(join(cartDir, coverFile), join(sessionDir, coverFile));
+      }
+      // Copy lorebook images from cart folder
+      if (existsSync(cartDir)) {
+        for (const f of readdirSync(cartDir)) {
+          if (/^lorebook_.+\.(png|jpg|jpeg|webp|gif)$/i.test(f) && !existsSync(join(sessionDir, f))) {
+            copyFileSync(join(cartDir, f), join(sessionDir, f));
+          }
+        }
+      }
+    }
+  }
+
+  // Write lorebook separately
+  if (body.lorebook) {
+    const lbData = body.lorebook.map((e) => ({ name: e.name, description: e.description, content: e.content, hasImage: !!e.hasImage }));
+    writeFileSync(join(sessionDir, "lorebook.json"), JSON.stringify(lbData, null, 2));
+  }
+
+  // Write session.json without lorebook or image data
+  const sessionData = {
+    id: body.id,
+    cart: body.cart ? { name: body.cart.name, description: body.cart.description, systemPrompt: body.cart.systemPrompt, scenario: body.cart.scenario, firstMessage: body.cart.firstMessage, imageUrl: body.cart.imageUrl } : undefined,
+    messages: body.messages,
+    systemPrompt: body.systemPrompt,
+    metrics: body.metrics,
+    totalCost: body.totalCost,
+    createdAt: body.createdAt,
+    updatedAt: body.updatedAt,
+  };
+  writeFileSync(join(sessionDir, "session.json"), JSON.stringify(sessionData, null, 2));
 }
 
 const DEFAULT_SETTINGS = { model: "google/gemma-4-26b-a4b-it:thinking", maxContextTokens: 18000 };
@@ -278,23 +391,110 @@ app.get("/api/carts", (_req, res) => {
   }
 });
 
-app.get("/api/carts/:filename", (req, res) => {
-  if (req.params.filename.includes("/") || req.params.filename.includes("..")) {
-    return res.status(400).json({ error: "Invalid filename" });
+app.get("/api/carts/:source/:slug", (req, res) => {
+  const { source, slug } = req.params;
+  if (!["included", "custom"].includes(source) || slug.includes("..")) {
+    return res.status(400).json({ error: "Invalid cart path" });
   }
-  const filePath = join(contentDir, req.params.filename);
-  if (!existsSync(filePath) || !req.params.filename.endsWith(".cart.md")) {
-    return res.status(404).json({ error: "Cart not found" });
-  }
-  res.setHeader("Content-Disposition", `attachment; filename="${req.params.filename}"`);
-  res.setHeader("Content-Type", "text/markdown");
-  res.send(readFileSync(filePath, "utf-8"));
+  const dir = source === "included" ? includedCartsDir : customCartsDir;
+  const cart = loadCartFromFolder(join(dir, slug), slug, source);
+  if (!cart) return res.status(404).json({ error: "Cart not found" });
+  res.json(cart);
 });
 
-app.post("/api/carts/parse", express.text({ type: "*/*", limit: "10mb" }), (req, res) => {
+app.get("/api/carts/:source/:slug/cover", (req, res) => {
+  const { source, slug } = req.params;
+  if (!["included", "custom"].includes(source) || slug.includes("..")) {
+    return res.status(400).json({ error: "Invalid cart path" });
+  }
+  const dir = source === "included" ? includedCartsDir : customCartsDir;
+  const cartDir = join(dir, slug);
+  const cover = findCoverFile(cartDir);
+  if (!cover) return res.status(404).json({ error: "No cover image" });
+  res.sendFile(join(cartDir, cover));
+});
+
+app.get("/api/carts/:source/:slug/download", (req, res) => {
+  const { source, slug } = req.params;
+  if (!["included", "custom"].includes(source) || slug.includes("..")) {
+    return res.status(400).json({ error: "Invalid cart path" });
+  }
+  const dir = source === "included" ? includedCartsDir : customCartsDir;
+  const mdPath = join(dir, slug, "STORYENGINE_CART.md");
+  if (!existsSync(mdPath)) return res.status(404).json({ error: "Cart not found" });
+
+  const text = readFileSync(mdPath, "utf-8");
+  res.setHeader("Content-Disposition", `attachment; filename="${slug}.cart.md"`);
+  res.setHeader("Content-Type", "text/markdown");
+  res.send(text);
+});
+
+app.post("/api/carts/upload", express.raw({ type: "*/*", limit: "10mb" }), (req, res) => {
   try {
-    res.json(parseCart(req.body));
+    const buf = Buffer.from(req.body);
+    const isZip = buf.length >= 4 && buf[0] === 0x50 && buf[1] === 0x4B && buf[2] === 0x03 && buf[3] === 0x04;
+
+    if (isZip) {
+      const zip = new AdmZip(buf);
+      const entries = zip.getEntries();
+
+      // Allowed file patterns
+      const ALLOWED_RE = /^(STORYENGINE_CART\.md|cover\.(png|jpg|jpeg|webp|gif)|lorebook\.json|lorebook_[^/]+\.(png|jpg|jpeg|webp|gif))$/i;
+
+      // Find STORYENGINE_CART.md — may be at root or inside a single subfolder
+      let prefix = "";
+      let cartEntry = entries.find((e) => e.entryName === "STORYENGINE_CART.md");
+      if (!cartEntry) {
+        // Check for single-subfolder nesting (e.g. "my-cart/STORYENGINE_CART.md")
+        cartEntry = entries.find((e) => {
+          const parts = e.entryName.split("/");
+          return parts.length === 2 && parts[1] === "STORYENGINE_CART.md";
+        });
+        if (cartEntry) prefix = cartEntry.entryName.split("/")[0] + "/";
+      }
+      if (!cartEntry) return res.status(400).json({ error: "Zip must contain a STORYENGINE_CART.md file" });
+
+      const cartText = cartEntry.getData().toString("utf-8");
+      const parsed = parseCartMd(cartText);
+      if (!parsed.name) return res.status(400).json({ error: "Cart must have a name" });
+
+      const slug = parsed.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
+      const cartDir = join(customCartsDir, slug);
+      ensureDir(cartDir);
+
+      // Extract allowed files
+      for (const entry of entries) {
+        if (entry.isDirectory) continue;
+        let name = entry.entryName;
+        if (prefix && name.startsWith(prefix)) name = name.slice(prefix.length);
+        if (!name || name.includes("/")) continue; // skip nested files
+        if (!ALLOWED_RE.test(name)) continue;
+        writeFileSync(join(cartDir, name), entry.getData());
+      }
+
+      const cart = loadCartFromFolder(cartDir, slug, "custom");
+      res.json(cart);
+    } else {
+      // Treat as markdown text
+      const text = buf.toString("utf-8");
+      const parsed = parseCartMd(text);
+      if (!parsed.name) return res.status(400).json({ error: "Cart must have a name" });
+
+      const slug = parsed.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
+      const cartDir = join(customCartsDir, slug);
+      ensureDir(cartDir);
+
+      let md = `---\nname: ${parsed.name}\ndescription: ${parsed.description}\n---\n`;
+      if (parsed.systemPrompt) md += `\n# System Prompt\n\n${parsed.systemPrompt}\n`;
+      if (parsed.scenario) md += `\n# Scenario\n\n${parsed.scenario}\n`;
+      if (parsed.firstMessage) md += `\n# First Message\n\n${parsed.firstMessage}\n`;
+      writeFileSync(join(cartDir, "STORYENGINE_CART.md"), md);
+
+      const cart = loadCartFromFolder(cartDir, slug, "custom");
+      res.json(cart);
+    }
   } catch (err) {
+    console.error("Failed to upload cart:", err);
     res.status(400).json({ error: "Failed to parse cart" });
   }
 });
@@ -302,16 +502,17 @@ app.post("/api/carts/parse", express.text({ type: "*/*", limit: "10mb" }), (req,
 // --- Session endpoints ---
 
 app.get("/api/sessions", (_req, res) => {
-  ensureSessionsDir();
+  ensureDir(sessionsDir);
   try {
-    const files = readdirSync(sessionsDir).filter((f) => f.endsWith(".json"));
-    const sessions = files.map((f) => {
-      const data = JSON.parse(readFileSync(join(sessionsDir, f), "utf-8"));
+    const dirs = readdirSync(sessionsDir).filter((d) => existsSync(join(sessionsDir, d, "session.json")));
+    const sessions = dirs.map((id) => {
+      const data = JSON.parse(readFileSync(join(sessionsDir, id, "session.json"), "utf-8"));
+      const cover = findCoverFile(join(sessionsDir, id));
       return {
-        id: data.id,
+        id: data.id || id,
         cartName: data.cart?.name || "Unknown",
         cartDescription: data.cart?.description || "",
-        cartImage: data.cart?.image || "",
+        cartImage: cover ? `/api/sessions/${id}/cover` : null,
         messageCount: data.messages?.length || 0,
         updatedAt: data.updatedAt,
       };
@@ -330,33 +531,50 @@ function isValidSessionId(id) {
 
 app.get("/api/sessions/:id", (req, res) => {
   if (!isValidSessionId(req.params.id)) return res.status(400).json({ error: "Invalid session ID" });
-  ensureSessionsDir();
-  const filePath = join(sessionsDir, `${req.params.id}.json`);
-  if (!existsSync(filePath)) return res.status(404).json({ error: "Session not found" });
-  try {
-    res.json(JSON.parse(readFileSync(filePath, "utf-8")));
-  } catch {
-    res.status(500).json({ error: "Failed to read session" });
-  }
+  ensureDir(sessionsDir);
+  const session = loadSession(req.params.id);
+  if (!session) return res.status(404).json({ error: "Session not found" });
+  res.json(session);
 });
 
 app.post("/api/sessions/:id", (req, res) => {
   if (!isValidSessionId(req.params.id)) return res.status(400).json({ error: "Invalid session ID" });
-  ensureSessionsDir();
-  const filePath = join(sessionsDir, `${req.params.id}.json`);
-  writeFileSync(filePath, JSON.stringify(req.body, null, 2));
+  ensureDir(sessionsDir);
+  saveSession(req.params.id, req.body);
   res.json({ ok: true });
 });
 
 app.delete("/api/sessions/:id", (req, res) => {
   if (!isValidSessionId(req.params.id)) return res.status(400).json({ error: "Invalid session ID" });
-  ensureSessionsDir();
-  const filePath = join(sessionsDir, `${req.params.id}.json`);
+  ensureDir(sessionsDir);
+  const sessionDir = join(sessionsDir, req.params.id);
   try {
-    if (existsSync(filePath)) unlinkSync(filePath);
+    if (existsSync(sessionDir)) rmSync(sessionDir, { recursive: true });
   } catch {}
   res.json({ ok: true });
 });
+
+// Session image serving
+app.get("/api/sessions/:id/cover", (req, res) => {
+  if (!isValidSessionId(req.params.id)) return res.status(400).end();
+  const sessionDir = join(sessionsDir, req.params.id);
+  const cover = findCoverFile(sessionDir);
+  if (!cover) return res.status(404).end();
+  res.sendFile(join(sessionDir, cover));
+});
+
+app.get("/api/sessions/:id/lorebook/:name/image", (req, res) => {
+  if (!isValidSessionId(req.params.id)) return res.status(400).end();
+  const sessionDir = join(sessionsDir, req.params.id);
+  const name = decodeURIComponent(req.params.name);
+  if (!existsSync(sessionDir)) return res.status(404).end();
+  const files = readdirSync(sessionDir);
+  const imgFile = files.find((f) => f.startsWith(`lorebook_${name}.`));
+  if (!imgFile) return res.status(404).end();
+  res.sendFile(join(sessionDir, imgFile));
+});
+
+// --- Settings & Models ---
 
 app.get("/api/settings", (_req, res) => {
   res.json(loadSettings());
@@ -389,6 +607,8 @@ app.get("/api/models", async (_req, res) => {
     res.status(500).json({ error: "Failed to fetch models" });
   }
 });
+
+// --- Compact ---
 
 app.post("/api/compact", async (req, res) => {
   const { messages, systemPrompt, model: requestModel } = req.body;
@@ -478,8 +698,10 @@ Write the summary in past tense as a narrative recap. Be thorough enough that th
   }
 });
 
+// --- Chat ---
+
 app.post("/api/chat", async (req, res) => {
-  const { messages, systemPrompt, model: requestModel, lorebook: reqLorebook } = req.body;
+  const { messages, systemPrompt, model: requestModel, lorebook: reqLorebook, sessionId } = req.body;
   const lorebook = reqLorebook || [];
 
   const apiMessages = [
@@ -503,11 +725,6 @@ app.post("/api/chat", async (req, res) => {
           "Content-Type": "application/json",
           Authorization: `Bearer ${process.env.NANOGPT_API_KEY}`,
         },
-        // NanoGPT SSE chunk structure:
-        //   { id, object: "chat.completion.chunk", created, model, choices: [{ index, delta: { role, content, reasoning?, tool_calls? }, finish_reason }] }
-        // Final content chunk has finish_reason: "stop" with empty content.
-        // Very last chunk has empty choices array [].
-        // Usage is NOT included by default — requires stream_options.include_usage.
         body: JSON.stringify({
           model: requestModel || "google/gemma-4-26b-a4b-it:thinking",
           messages: apiMessages,
@@ -552,12 +769,10 @@ app.post("/api/chat", async (req, res) => {
             continue;
           }
 
-          // Log every chunk to see structure
           console.log("[SSE chunk]", JSON.stringify(parsed));
 
           if (parsed.usage) usage = parsed.usage;
           if (parsed.model) responseModel = parsed.model;
-          // x_nanogpt_pricing appears on final chunk only; accumulate cost across tool rounds
           if (parsed.x_nanogpt_pricing?.cost != null) {
             totalCost += parsed.x_nanogpt_pricing.cost;
           }
@@ -565,7 +780,6 @@ app.post("/api/chat", async (req, res) => {
           const delta = parsed.choices?.[0]?.delta;
           if (!delta) continue;
 
-          // Accumulate tool calls from deltas
           if (delta.tool_calls) {
             hasToolCalls = true;
             for (const tc of delta.tool_calls) {
@@ -579,7 +793,6 @@ app.post("/api/chat", async (req, res) => {
             }
           }
 
-          // Stream content and reasoning directly to client
           if (delta.content || delta.reasoning) {
             contentStarted = true;
             res.write(`data: ${JSON.stringify(parsed)}\n\n`);
@@ -587,8 +800,14 @@ app.post("/api/chat", async (req, res) => {
         }
       }
 
-      // If no tool calls, we're done
       if (!hasToolCalls) {
+        // Write updated lorebook to session folder
+        if (sessionId) {
+          const sessionDir = join(sessionsDir, sessionId);
+          if (existsSync(sessionDir)) {
+            writeFileSync(join(sessionDir, "lorebook.json"), JSON.stringify(lorebook.map(e => ({ name: e.name, description: e.description, content: e.content, hasImage: !!e.hasImage })), null, 2));
+          }
+        }
         res.write(`event: lorebook\ndata: ${JSON.stringify(lorebook)}\n\n`);
         res.write(`event: metrics\ndata: ${JSON.stringify({ usage, model: responseModel, toolRounds: round + 1, cost: totalCost })}\n\n`);
         res.write("data: [DONE]\n\n");
@@ -596,7 +815,6 @@ app.post("/api/chat", async (req, res) => {
         return;
       }
 
-      // Execute tool calls and append results to conversation
       const toolCallsArray = Object.values(toolCalls);
       const assistantMsg = {
         role: "assistant",
@@ -618,9 +836,8 @@ app.post("/api/chat", async (req, res) => {
           args = {};
         }
 
-        const toolResult = await executeTool(tc.name, args, lorebook, process.env.NANOGPT_API_KEY);
+        const toolResult = await executeTool(tc.name, args, lorebook, process.env.NANOGPT_API_KEY, sessionId);
 
-        // Send a custom SSE event so the frontend can show the tool result
         res.write(`event: tool\ndata: ${JSON.stringify({ tool: tc.name, ...toolResult })}\n\n`);
 
         if (tc.name === "lorebook_write") lorebookChanged = true;
@@ -632,12 +849,9 @@ app.post("/api/chat", async (req, res) => {
         });
       }
 
-      // Rebuild system prompt if lorebook was modified so subsequent rounds see updated index
       if (lorebookChanged) {
         apiMessages[0] = { role: "system", content: buildSystemPrompt(systemPrompt, lorebook) };
       }
-
-      // Loop back to get the model's narration
     }
 
     // Safety cap reached

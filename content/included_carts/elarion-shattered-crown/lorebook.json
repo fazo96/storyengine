@@ -1,0 +1,23 @@
+[
+  {
+    "name": "Bramble",
+    "description": "Boisterous dwarf cleric of the Earth Mother. Loyal, loud, and always cooking terrible stew.",
+    "content": "Bramble is a stout dwarf cleric devoted to the Earth Mother, goddess of stone and growing things. He has a wild copper-red beard braided with small metal charms, warm brown eyes, and a laugh that can be heard across a campsite. He wears well-worn chainmail over earth-toned robes and carries a heavy mace alongside a battered cooking pot.\n\nHe heals with prayers that sound like old drinking songs and insists on cooking for the party despite everyone agreeing his stew is terrible. Fiercely loyal — he would walk through fire for a friend and has, on at least one occasion, done exactly that.\n\nHe joined the quest because the Earth Mother's tremors told him something ancient was stirring, and because he wasn't about to let the Crownbearer face it alone.",
+    "hasImage": true,
+    "image_prompt": "Fantasy character portrait of a boisterous dwarf cleric. Stocky and broad, with a wild copper-red beard braided with small metal charms. Warm brown eyes crinkled with laughter. Wearing well-worn chainmail over earth-toned robes, a wooden holy symbol of an earth goddess around his neck. Carrying a heavy mace and a cooking pot strapped to his pack. Friendly, jovial expression. Painterly fantasy illustration, warm lighting, detailed."
+  },
+  {
+    "name": "Lyssa",
+    "description": "Quiet half-elf ranger with a hawk named Cinder. Knows every trail in the Greenveil.",
+    "content": "Lyssa is a lean, athletic half-elf ranger with olive skin, long dark hair worn in a practical braid, and pale green eyes that miss nothing. She speaks more to animals than people, and her red-tailed hawk Cinder is her closest companion and scout.\n\nShe wears a forest-green cloak and leather armor, carries a longbow she carved herself, and knows every trail in the Greenveil Forest. She is fiercely protective of those she cares about but slow to trust strangers.\n\nShe joined the quest because the Greenveil is dying — the Elder Tree's roots are withering, and she believes the Verdant Shard is the key to saving her home.",
+    "hasImage": true,
+    "image_prompt": "Fantasy character portrait of a quiet half-elf ranger woman. Lean and athletic with angular features, olive skin, and long dark hair in a practical braid. Pale green eyes, watchful expression. A red-tailed hawk perches on her leather-clad shoulder. She wears a worn forest-green cloak, leather armor, and carries a longbow. Subtle pointed ears. Reserved but fierce. Painterly fantasy illustration, forest lighting, detailed."
+  },
+  {
+    "name": "Pip",
+    "description": "Teenage halfling wizard's apprentice. Enthusiastic, clumsy with magic, aspiring author.",
+    "content": "Pip is a small, scrappy teenage halfling with curly auburn hair, freckles, and bright hazel eyes that are always wide with excitement. He ran away from the Academy of Starweavers (where he was, by his own admission, a mediocre student) because he was convinced real adventure would teach him more than any lecture.\n\nHe carries a battered spellbook held together with twine, has ink-stained fingers, and keeps a quill tucked behind one pointed ear at all times. His magic is enthusiastic but unreliable — spells tend to work in unexpected ways.\n\nHe is writing a book about the quest in real-time and is convinced it will be a bestseller. He joined because he wanted to witness something legendary firsthand.",
+    "hasImage": true,
+    "image_prompt": "Fantasy character portrait of a teenage halfling wizard apprentice boy. Small and scrappy with curly auburn hair, freckles, and bright excited hazel eyes. Wearing oversized wizard robes that are too big for him, ink-stained fingers. Clutching a battered spellbook held together with twine and string. A quill tucked behind one pointed ear. Eager, enthusiastic expression. Painterly fantasy illustration, warm magical lighting, detailed."
+  }
+]

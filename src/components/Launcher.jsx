@@ -21,30 +21,37 @@ export default function Launcher({ onStartGame, onResumeGame }) {
 
   useEffect(fetchData, []);
 
-  const handleDownload = (filename) => {
+  const handleDownload = (cart) => {
     const a = document.createElement("a");
-    a.href = `/api/carts/${encodeURIComponent(filename)}`;
-    a.download = filename;
+    a.href = `/api/carts/${cart.source}/${cart.slug}/download`;
+    a.download = `${cart.slug}.cart.md`;
     a.click();
   };
 
   const handlePlay = async (cart) => {
-    // Fetch full cart data (listCarts only returns metadata)
-    const filename = cart.filename;
-    const raw = await fetch(`/api/carts/${encodeURIComponent(filename)}`).then((r) => r.text());
-    const parsed = await fetch("/api/carts/parse", { method: "POST", body: raw }).then((r) => r.json());
-    onStartGame(parsed);
+    const data = await fetch(`/api/carts/${cart.source}/${cart.slug}`).then((r) => r.json());
+    onStartGame(data);
   };
 
   const handleUpload = () => {
     const input = document.createElement("input");
     input.type = "file";
-    input.accept = ".md,.cart.md";
+    input.accept = ".md,.cart.md,.zip";
     input.onchange = async (e) => {
       const file = e.target.files[0];
       if (!file) return;
-      const text = await file.text();
-      const parsed = await fetch("/api/carts/parse", { method: "POST", body: text }).then((r) => r.json());
+      let body, headers;
+      if (file.name.endsWith(".zip")) {
+        body = await file.arrayBuffer();
+        headers = { "Content-Type": "application/zip" };
+      } else {
+        body = await file.text();
+      }
+      const parsed = await fetch("/api/carts/upload", { method: "POST", body, headers }).then((r) => r.json());
+      if (parsed.error) {
+        alert(parsed.error);
+        return;
+      }
       onStartGame(parsed);
     };
     input.click();
@@ -87,7 +94,7 @@ export default function Launcher({ onStartGame, onResumeGame }) {
                 <div className="flex gap-3 items-start">
                   {session.cartImage ? (
                     <img
-                      src={session.cartImage.startsWith("data:") ? session.cartImage : `data:image/png;base64,${session.cartImage}`}
+                      src={session.cartImage}
                       alt=""
                       className="w-24 h-24 rounded object-cover flex-shrink-0"
                     />
@@ -141,14 +148,14 @@ export default function Launcher({ onStartGame, onResumeGame }) {
         <section className="space-y-3">
           <h2 className="text-gray-400 text-sm font-semibold uppercase tracking-wide">Available Carts</h2>
           {carts.length === 0 ? (
-            <p className="text-gray-500 text-sm">No cart files found in content/</p>
+            <p className="text-gray-500 text-sm">No cart files found</p>
           ) : (
             carts.map((cart) => (
-              <div key={cart.filename} className="bg-gray-800 rounded-lg p-4 space-y-2">
+              <div key={`${cart.source}/${cart.slug}`} className="bg-gray-800 rounded-lg p-4 space-y-2">
                 <div className="flex gap-3 items-start">
-                  {cart.image ? (
+                  {cart.imageUrl ? (
                     <img
-                      src={cart.image.startsWith("data:") ? cart.image : `data:image/png;base64,${cart.image}`}
+                      src={cart.imageUrl}
                       alt=""
                       className="w-24 h-24 rounded object-cover flex-shrink-0"
                     />
@@ -158,7 +165,7 @@ export default function Launcher({ onStartGame, onResumeGame }) {
                     </div>
                   )}
                   <div className="min-w-0">
-                    <h3 className="text-white font-semibold">{cart.name || cart.filename}</h3>
+                    <h3 className="text-white font-semibold">{cart.name || cart.slug}</h3>
                     {cart.description && (
                       <p className="text-gray-400 text-sm">{cart.description}</p>
                     )}
@@ -166,7 +173,7 @@ export default function Launcher({ onStartGame, onResumeGame }) {
                 </div>
                 <div className="flex gap-2 justify-end">
                   <button
-                    onClick={() => handleDownload(cart.filename)}
+                    onClick={() => handleDownload(cart)}
                     className="text-gray-400 hover:text-white text-sm px-3 py-1 rounded border border-gray-600 hover:border-gray-400 transition"
                   >
                     Download

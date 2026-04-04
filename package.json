@@ -6,9 +6,11 @@
   "scripts": {
     "dev": "node --env-file=.env server.js & vite",
     "build": "vite build",
-    "start": "node --env-file=.env server.js"
+    "start": "node --env-file=.env server.js",
+    "generate-images": "node --env-file=.env scripts/generate-cart-images.mjs"
   },
   "dependencies": {
+    "adm-zip": "^0.5.17",
     "cors": "^2.8.6",
     "express": "^5.2.1",
     "react": "^19.2.4",

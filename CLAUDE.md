@@ -24,7 +24,8 @@ Or use `npm run dev` (backgrounds the server, less reliable for debugging).
 - `src/App.jsx` — Main React component. Manages launcher/game view switching, chat state, SSE stream parsing, session persistence.
 - `src/components/Launcher.jsx` — Cart browser and saved games UI. Lets users browse carts, upload custom carts, download cart files, and resume saved games.
 - `src/components/` — ChatWindow (message list + input), MessageBubble (markdown-rendered message display).
-- `content/*.cart.md` — "Cartridge" files defining a roleplay. Each `.cart.md` has YAML frontmatter (`name`, `description`) and three markdown sections (`# System Prompt`, `# Scenario`, `# First Message`).
+- `content/included_carts/<slug>/` — Cart folders. Each has `STORYENGINE_CART.md` (frontmatter + sections), optional `cover.png`, optional `lorebook.json` with `lorebook_<name>.png` images.
+- `scripts/generate-cart-images.mjs` — Scans carts for `cover_prompt` (in frontmatter) and `image_prompt` (in lorebook entries), generates images via NanoGPT API. Prompts are kept for reproducibility; existing images are skipped unless `--force` is used. Run with `npm run generate-images`.
 - `data/sessions/{id}.json` — Per-game session files (gitignored). Each embeds its cart data so sessions are self-contained.
 
 ## Session Structure

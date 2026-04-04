@@ -6,24 +6,31 @@ Built with React, Express, and the NanoGPT API.
 
 ## How It Works
 
-StoryEngine uses **cart files** — small markdown documents that define everything an AI narrator needs to run a story. When you start a game, the engine feeds the cart's system prompt and scenario to the AI model, displays the first message, and then you play by typing what your character does.
+StoryEngine uses **carts** — small folder-based packages that define everything an AI narrator needs to run a story. Each cart contains a markdown file with the story definition, an optional cover image, and an optional lorebook with pre-written world entries.
+
+When you start a game, the engine feeds the cart's system prompt and scenario to the AI model, displays the first message, and then you play by typing what your character does.
 
 The launcher screen lets you:
 
-- **Browse** cart files in the `content/` directory
+- **Browse** carts from the `content/included_carts/` and `content/custom_carts/` directories
 - **Play** a cart to start a new game
-- **Upload** a `.cart.md` file from your computer to play it without installing it
-- **Download** built-in carts to share or edit
+- **Upload** a `.cart.md` file from your computer
+- **Download** a cart's markdown for sharing
 - **Resume** a saved game (sessions auto-save after each AI response)
 - **Delete** saved games you no longer need
 
-Each saved game embeds a full copy of its cart data, so saves work even if the original cart file is moved or deleted.
+## Cart Structure
 
-## Creating a Cart
+Each cart is a folder containing:
 
-A cart file is a markdown file with the extension `.cart.md`. Place it in the `content/` directory and it will appear in the launcher.
+```
+content/included_carts/my-story/
+  STORYENGINE_CART.md    # Required — frontmatter + System Prompt, Scenario, First Message
+  cover.png              # Optional — cover image shown in the launcher
+  lorebook.json          # Optional — initial lorebook entries
+```
 
-### Structure
+The `STORYENGINE_CART.md` file has YAML frontmatter and three markdown sections:
 
 ```markdown
 ---
@@ -33,58 +40,47 @@ description: A one-line summary shown in the launcher.
 
 # System Prompt
 
-Instructions for the AI narrator. This controls the AI's personality, writing style,
-rules, and any tools it should use. The AI sees this as its system message and follows
-it throughout the entire session.
+Instructions for the AI narrator — personality, writing style, rules, mechanics.
 
 # Scenario
 
-The setting, situation, and context for the story. This is appended to the system
-prompt so the AI knows the world, characters, and starting situation. The player
-does not see this section directly — the AI uses it to inform its narration.
+The world, situation, and context. Appended to the system prompt; the player
+doesn't see this directly.
 
 # First Message
 
-The opening text shown to the player when a new game starts. This is displayed as
-the first assistant message in the chat. It should set the scene, establish the
-tone, and end with a prompt that invites the player to act.
+The opening text shown to the player. Sets the scene and invites action.
 ```
 
-### Tips
+The optional `cover.png` (or `.jpg`/`.webp`/`.gif`) is displayed as a thumbnail in the launcher.
 
-- **System Prompt**: Be specific about writing style (tense, person, paragraph length), what the AI should and shouldn't do (e.g. "never act for the player's character"), and any mechanics you want (dice rolls, skill checks, inventory tracking).
-- **Scenario**: Include world details, NPC descriptions, the player character's situation, and any plot hooks. The more context you give, the more grounded the AI's responses will be.
-- **First Message**: Write this as if the AI is narrating. End with a clear moment of choice — a question, a fork in the road, or an open situation the player can respond to.
-- **Frontmatter**: The `name` and `description` fields are shown in the launcher. If omitted, the filename is used as the title.
+The optional `lorebook.json` seeds the AI's lorebook with starting entries:
 
-### Example
-
-```markdown
----
-name: The Ashen Circle
-description: A rogue escapes prison in the fantasy city of Valdren to investigate a rising cult.
----
-
-# System Prompt
-
-You are an expert collaborative storyteller and roleplay partner. Write in third
-person for narration, first person for dialogue. Keep responses to 2-4 paragraphs.
-Never speak or act for the player's character.
-
-# Scenario
-
-The city of Valdren has been gripped by whispers of a rising cult called the Ashen
-Circle. The player's character is a rogue who has just escaped from prison with a
-mysterious note asking them to infiltrate the cult in exchange for their freedom.
-
-# First Message
-
-The first breath of free air hits like a slap — cold, rain-laced, and tasting of
-chimney smoke and the river. You stand in a narrow alley behind the garrison,
-blinking up at a sliver of night sky between sagging rooftops.
-
-Where do you go?
+```json
+[
+  {
+    "name": "Entry Name",
+    "description": "Short summary the AI sees in its prompt.",
+    "content": "Full text, read on demand by the AI."
+  }
+]
 ```
+
+For a comprehensive guide on writing each section, generating cover images, and building good lorebooks, see **[CREATING_CARTS.md](CREATING_CARTS.md)**.
+
+## Session Storage
+
+Sessions are saved as folders in `data/sessions/<id>/`:
+
+```
+data/sessions/a1b2c3d4/
+  session.json       # Messages, cart metadata, metrics
+  cover.jpg          # Copy of the cart's cover image
+  lorebook.json      # Current lorebook state
+  lorebook_Elena.png # Generated character/entry images
+```
+
+Each session embeds a copy of its cart data, so saves work even if the original cart is moved or deleted. Images generated during play (character portraits, etc.) are stored as files rather than embedded in JSON.
 
 ## Setup
 
