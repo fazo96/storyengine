@@ -1,3 +1,4 @@
+import { useState } from "react";
 import Markdown, { defaultUrlTransform } from "react-markdown";
 import ThinkingBlock from "./ThinkingBlock";
 
@@ -40,7 +41,82 @@ function preprocessLorebookImages(text) {
   );
 }
 
+function parseCharTags(text) {
+  if (!text) return [{ type: "text", content: text }];
+
+  const segments = [];
+  let remaining = text;
+
+  // First pass: extract closed <char name="...">...</char> tags
+  const closedRe = /<char\s+name="([^"]+)">([\s\S]*?)<\/char>/g;
+  let lastIndex = 0;
+  let match;
+
+  while ((match = closedRe.exec(remaining)) !== null) {
+    // Text before this tag
+    if (match.index > lastIndex) {
+      const before = remaining.slice(lastIndex, match.index);
+      if (before.trim()) segments.push({ type: "text", content: before });
+    }
+    segments.push({ type: "char", name: match[1], content: match[2] });
+    lastIndex = closedRe.lastIndex;
+  }
+
+  // Remaining text after all closed tags
+  const tail = remaining.slice(lastIndex);
+
+  // Second pass: check if tail contains an unclosed opening tag (streaming)
+  const unclosedRe = /<char\s+name="([^"]+)">([\s\S]*)$/;
+  const unclosedMatch = tail.match(unclosedRe);
+
+  if (unclosedMatch) {
+    const beforeUnclosed = tail.slice(0, unclosedMatch.index);
+    if (beforeUnclosed.trim()) segments.push({ type: "text", content: beforeUnclosed });
+    segments.push({ type: "char", name: unclosedMatch[1], content: unclosedMatch[2] });
+  } else if (tail.trim()) {
+    segments.push({ type: "text", content: tail });
+  }
+
+  return segments.length > 0 ? segments : [{ type: "text", content: text }];
+}
+
+function AvatarPopup({ src, alt, onClose }) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70" onClick={onClose}>
+      <img src={src} alt={alt} className="max-w-[90vw] max-h-[90vh] rounded-lg object-contain" />
+    </div>
+  );
+}
+
+function CharacterSegment({ name, content, lorebook, markdownComponents, urlTransform, onAvatarClick }) {
+  const entry = lorebook?.find((e) => e.name.toLowerCase() === name.toLowerCase());
+  const avatar = entry?.image;
+
+  return (
+    <div className="my-1 first:mt-0 last:mb-0">
+      <div className="flex items-center gap-2 mb-1">
+        {avatar ? (
+          <button type="button" className="cursor-pointer flex-shrink-0" onClick={() => onAvatarClick(avatar, name)}>
+            <img src={avatar} alt={name} className="w-7 h-7 rounded-full object-cover" />
+          </button>
+        ) : (
+          <div className="w-7 h-7 rounded-full bg-indigo-600 flex items-center justify-center text-xs font-bold text-white flex-shrink-0">
+            {name.charAt(0).toUpperCase()}
+          </div>
+        )}
+        <span className="text-xs font-semibold text-indigo-300">{name}</span>
+      </div>
+      <div className="ml-9 prose prose-invert prose-sm">
+        <Markdown components={markdownComponents} urlTransform={urlTransform}>
+          {preprocessLorebookImages(content)}
+        </Markdown>
+      </div>
+    </div>
+  );
+}
+
 export default function MessageBubble({ role, content, thinking, isStreaming, compaction, lorebook }) {
+  const [popupAvatar, setPopupAvatar] = useState(null);
   const isUser = role === "user";
   const isEmpty = !content || content.trim() === "";
   const hasThinking = thinking && thinking.trim() !== "";
@@ -75,27 +151,65 @@ export default function MessageBubble({ role, content, thinking, isStreaming, co
     );
   }
 
+  // For assistant messages, parse character tags
+  const segments = !isUser && content ? parseCharTags(content) : null;
+  const hasCharTags = segments?.some((s) => s.type === "char");
+
+  const renderContent = () => {
+    if (isStreaming && isEmpty && !hasThinking) return <LoadingDots />;
+
+    if (!isUser && hasCharTags) {
+      return (
+        <>
+          {segments.map((seg, i) =>
+            seg.type === "char" ? (
+              <CharacterSegment
+                key={i}
+                name={seg.name}
+                content={seg.content}
+                lorebook={lorebook}
+                markdownComponents={markdownComponents}
+                urlTransform={urlTransform}
+                onAvatarClick={(src, alt) => setPopupAvatar({ src, alt })}
+              />
+            ) : (
+              <Markdown key={i} components={markdownComponents} urlTransform={urlTransform}>
+                {preprocessLorebookImages(seg.content)}
+              </Markdown>
+            )
+          )}
+          {isStreaming && <StreamingCursor />}
+        </>
+      );
+    }
+
+    return (
+      <>
+        <Markdown components={markdownComponents} urlTransform={urlTransform}>{preprocessLorebookImages(content)}</Markdown>
+        {isStreaming && <StreamingCursor />}
+      </>
+    );
+  };
+
   return (
-    <div className={`flex ${isUser ? "justify-end" : "justify-start"}`}>
-      <div
-        className={`max-w-[75%] rounded-lg px-4 py-2 prose prose-invert prose-sm ${
-          isUser
-            ? "bg-indigo-600 text-white"
-            : "bg-gray-700 text-gray-100"
-        }`}
-      >
-        {hasThinking && (
-          <ThinkingBlock thinking={thinking} isThinking={isActivelyThinking} />
-        )}
-        {isStreaming && isEmpty && !hasThinking ? (
-          <LoadingDots />
-        ) : (
-          <>
-            <Markdown components={markdownComponents} urlTransform={urlTransform}>{preprocessLorebookImages(content)}</Markdown>
-            {isStreaming && <StreamingCursor />}
-          </>
-        )}
+    <>
+      {popupAvatar && (
+        <AvatarPopup src={popupAvatar.src} alt={popupAvatar.alt} onClose={() => setPopupAvatar(null)} />
+      )}
+      <div className={`flex ${isUser ? "justify-end" : "justify-start"}`}>
+        <div
+          className={`max-w-[75%] rounded-lg px-4 py-2 prose prose-invert prose-sm ${
+            isUser
+              ? "bg-indigo-600 text-white"
+              : "bg-gray-700 text-gray-100"
+          }`}
+        >
+          {hasThinking && (
+            <ThinkingBlock thinking={thinking} isThinking={isActivelyThinking} />
+          )}
+          {renderContent()}
+        </div>
       </div>
-    </div>
+    </>
   );
 }

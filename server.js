@@ -128,6 +128,32 @@ function buildSystemPrompt(basePrompt, lorebook) {
   }
   section += "\nUse lorebook_read to read full entries and lorebook_write to create/update them. You can call lorebook_write with just name + content to update text while preserving existing description and image. Include an image_prompt parameter to generate an image for the entry.";
   section += "\n\nEntries marked [img] have a generated image. You can embed these images in your messages using markdown: `![description](lorebook:Entry Name)`. The frontend will resolve these to the actual image.";
+
+  section += `\n\n## Characters
+
+BEFORE introducing a character, you MUST create a lorebook entry for them.
+
+Then, when a character speaks or acts, you MUST wrap their text in a character tag formatted EXACTLY like this:
+
+<char name="Character Name">character's dialogue and actions here</char>
+
+Examples:
+
+<char name="Elena">*She draws her sword and steps forward.* "Stay behind me!"</char>
+
+<char name="Marcus">*He laughs nervously.* "Are you sure about this?"</char>
+
+The narrator describes the distant thunder rumbling across the valley.
+
+<char name="Elena">*She nods grimly.* "I'm sure."</char>
+
+Rules:
+- Use the exact lorebook entry name in the name attribute.
+- You MUST create a lorebook entry with a description and image_prompt for a character BEFORE using them in conversation. Never use a character in a <char> tag without first ensuring they have a lorebook entry with an image.
+- Narration not attributed to a specific character can remain outside tags.
+- Multiple characters can speak in a single message, each in their own tag.
+- You may include markdown inside character tags.`;
+
   return basePrompt + section;
 }
 
