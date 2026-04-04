@@ -340,6 +340,7 @@ export default function App() {
         isCompacting={isCompacting}
         title={cart?.name}
         onTitleChange={handleTitleChange}
+        lorebook={lorebook}
       />
       {showSettings && (
         <SettingsModal

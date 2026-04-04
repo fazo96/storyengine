@@ -44,21 +44,32 @@ const TOOLS = [
     type: "function",
     function: {
       name: "lorebook_write",
-      description: "Create or update a lorebook entry",
+      description: "Create or update a lorebook entry. Can be called with all fields to create, or with just name + specific fields to partially update.",
       parameters: {
         type: "object",
         properties: {
           name: { type: "string" },
           description: { type: "string", description: "1-2 sentence summary" },
           content: { type: "string", description: "Full entry content" },
+          image_prompt: { type: "string", description: "If provided, generates an image for this entry using this prompt" },
         },
-        required: ["name", "description", "content"],
+        required: ["name"],
       },
     },
   },
 ];
 
-function executeTool(name, args, lorebook) {
+async function generateImage(prompt, apiKey) {
+  const res = await fetch("https://nano-gpt.com/v1/images/generations", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ model: "hidream", prompt, n: 1, size: "1024x1024" }),
+  });
+  const data = await res.json();
+  return data.data[0].b64_json;
+}
+
+async function executeTool(name, args, lorebook, apiKey) {
   if (name === "flip_coin") {
     const result = randomInt(2) === 0 ? "heads" : "tails";
     console.log(`[flip_coin] "${args.action}" → ${result}`);
@@ -71,19 +82,35 @@ function executeTool(name, args, lorebook) {
       return { error: `No lorebook entry found with name "${args.name}"` };
     }
     console.log(`[lorebook_read] "${args.name}" → found`);
-    return { name: entry.name, description: entry.description, content: entry.content };
+    const result = { name: entry.name, description: entry.description, content: entry.content };
+    if (entry.image) result.image = entry.image;
+    return result;
   }
   if (name === "lorebook_write") {
     const idx = lorebook.findIndex((e) => e.name.toLowerCase() === args.name.toLowerCase());
-    const entry = { name: args.name, description: args.description, content: args.content };
+    let entry;
     if (idx !== -1) {
-      lorebook[idx] = entry;
+      entry = lorebook[idx];
+      if (args.description !== undefined) entry.description = args.description;
+      if (args.content !== undefined) entry.content = args.content;
       console.log(`[lorebook_write] updated "${args.name}"`);
     } else {
+      entry = { name: args.name, description: args.description || "", content: args.content || "" };
       lorebook.push(entry);
       console.log(`[lorebook_write] created "${args.name}"`);
     }
-    return { success: true, name: args.name, action: idx !== -1 ? "updated" : "created" };
+    if (args.image_prompt) {
+      console.log(`[lorebook_write] generating image for "${args.name}"...`);
+      try {
+        const b64 = await generateImage(args.image_prompt, apiKey);
+        entry.image = `data:image/png;base64,${b64}`;
+        console.log(`[lorebook_write] image generated for "${args.name}" (${entry.image.length} chars)`);
+      } catch (err) {
+        console.error(`[lorebook_write] image generation failed:`, err);
+        return { success: true, name: args.name, action: idx !== -1 ? "updated" : "created", imageError: "Failed to generate image" };
+      }
+    }
+    return { success: true, name: args.name, action: idx !== -1 ? "updated" : "created", hasImage: !!entry.image };
   }
   throw new Error(`Unknown tool: ${name}`);
 }
@@ -93,12 +120,14 @@ function buildSystemPrompt(basePrompt, lorebook) {
   if (lorebook.length > 0) {
     section += " Current entries:\n";
     for (const entry of lorebook) {
-      section += `- **${entry.name}**: ${entry.description}\n`;
+      const imgTag = entry.image ? " [img]" : "";
+      section += `- **${entry.name}**${imgTag}: ${entry.description}\n`;
     }
   } else {
     section += " It is currently empty.\n";
   }
-  section += "\nUse your lorebook_read and lorebook_write tools to read full entries or create/update them.";
+  section += "\nUse lorebook_read to read full entries and lorebook_write to create/update them. You can call lorebook_write with just name + content to update text while preserving existing description and image. Include an image_prompt parameter to generate an image for the entry.";
+  section += "\n\nEntries marked [img] have a generated image. You can embed these images in your messages using markdown: `![description](lorebook:Entry Name)`. The frontend will resolve these to the actual image.";
   return basePrompt + section;
 }
 
@@ -563,7 +592,7 @@ app.post("/api/chat", async (req, res) => {
           args = {};
         }
 
-        const toolResult = executeTool(tc.name, args, lorebook);
+        const toolResult = await executeTool(tc.name, args, lorebook, process.env.NANOGPT_API_KEY);
 
         // Send a custom SSE event so the frontend can show the tool result
         res.write(`event: tool\ndata: ${JSON.stringify({ tool: tc.name, ...toolResult })}\n\n`);

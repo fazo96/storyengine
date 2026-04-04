@@ -51,7 +51,7 @@ function LorebookToolBubble({ message }) {
   );
 }
 
-export default function ChatWindow({ messages, onSend, onExit, isStreaming, metrics, totalCost, onOpenSettings, contextLimitReached, onCompact, isCompacting, title, onTitleChange }) {
+export default function ChatWindow({ messages, onSend, onExit, isStreaming, metrics, totalCost, onOpenSettings, contextLimitReached, onCompact, isCompacting, title, onTitleChange, lorebook }) {
   const [input, setInput] = useState("");
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState("");
@@ -156,6 +156,7 @@ export default function ChatWindow({ messages, onSend, onExit, isStreaming, metr
               thinking={msg.thinking}
               compaction={msg.compaction}
               isStreaming={(isStreaming || (isCompacting && msg.compaction)) && i === messages.length - 1 && msg.role === "assistant"}
+              lorebook={lorebook}
             />
           )
         )}

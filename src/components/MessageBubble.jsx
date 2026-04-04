@@ -1,4 +1,4 @@
-import Markdown from "react-markdown";
+import Markdown, { defaultUrlTransform } from "react-markdown";
 import ThinkingBlock from "./ThinkingBlock";
 
 function LoadingDots() {
@@ -21,11 +21,37 @@ function StreamingCursor() {
   );
 }
 
-export default function MessageBubble({ role, content, thinking, isStreaming, compaction }) {
+function LorebookImg({ src, alt, lorebook, node, ...props }) {
+  if (src?.startsWith("lorebook:")) {
+    const entryName = decodeURIComponent(src.slice("lorebook:".length)).trim();
+    const entry = lorebook?.find((e) => e.name.toLowerCase() === entryName.toLowerCase());
+    if (entry?.image) {
+      return <img src={entry.image} alt={alt || entryName} className="rounded-lg max-w-full" />;
+    }
+    return null;
+  }
+  return <img src={src} alt={alt} {...props} />;
+}
+
+function preprocessLorebookImages(text) {
+  if (!text) return text;
+  return text.replace(/!\[([^\]]*)\]\(lorebook:\s*([^)]+)\)/g, (_, alt, name) =>
+    `![${alt}](lorebook:${encodeURIComponent(name.trim())})`
+  );
+}
+
+export default function MessageBubble({ role, content, thinking, isStreaming, compaction, lorebook }) {
   const isUser = role === "user";
   const isEmpty = !content || content.trim() === "";
   const hasThinking = thinking && thinking.trim() !== "";
   const isActivelyThinking = isStreaming && hasThinking && isEmpty;
+  const markdownComponents = {
+    img: (props) => <LorebookImg {...props} lorebook={lorebook} />,
+  };
+  const urlTransform = (url) => {
+    if (url.startsWith("lorebook:")) return url;
+    return defaultUrlTransform(url);
+  };
 
   if (compaction) {
     return (
@@ -39,7 +65,7 @@ export default function MessageBubble({ role, content, thinking, isStreaming, co
               <LoadingDots />
             ) : (
               <>
-                <Markdown>{content}</Markdown>
+                <Markdown components={markdownComponents} urlTransform={urlTransform}>{preprocessLorebookImages(content)}</Markdown>
                 {isStreaming && <StreamingCursor />}
               </>
             )}
@@ -65,7 +91,7 @@ export default function MessageBubble({ role, content, thinking, isStreaming, co
           <LoadingDots />
         ) : (
           <>
-            <Markdown>{content}</Markdown>
+            <Markdown components={markdownComponents} urlTransform={urlTransform}>{preprocessLorebookImages(content)}</Markdown>
             {isStreaming && <StreamingCursor />}
           </>
         )}
