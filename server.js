@@ -248,7 +248,7 @@ function listCarts() {
     });
 }
 
-const DEFAULT_SETTINGS = { model: "zai-org/glm-5:thinking", maxContextTokens: 18000 };
+const DEFAULT_SETTINGS = { model: "google/gemma-4-26b-a4b-it:thinking", maxContextTokens: 18000 };
 
 function loadSettings() {
   try {
@@ -419,7 +419,7 @@ Write the summary in past tense as a narrative recap. Be thorough enough that th
         Authorization: `Bearer ${process.env.NANOGPT_API_KEY}`,
       },
       body: JSON.stringify({
-        model: requestModel || "zai-org/glm-5:thinking",
+        model: requestModel || "google/gemma-4-26b-a4b-it:thinking",
         messages: apiMessages,
         stream: true,
         stream_options: { include_usage: true },
@@ -509,7 +509,7 @@ app.post("/api/chat", async (req, res) => {
         // Very last chunk has empty choices array [].
         // Usage is NOT included by default — requires stream_options.include_usage.
         body: JSON.stringify({
-          model: requestModel || "zai-org/glm-5:thinking",
+          model: requestModel || "google/gemma-4-26b-a4b-it:thinking",
           messages: apiMessages,
           tools: TOOLS,
           stream: true,

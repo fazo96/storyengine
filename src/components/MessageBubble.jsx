@@ -93,23 +93,25 @@ function CharacterSegment({ name, content, lorebook, markdownComponents, urlTran
   const avatar = entry?.image;
 
   return (
-    <div className="my-1 first:mt-0 last:mb-0">
-      <div className="flex items-center gap-2 mb-1">
+    <div className="my-1 first:mt-0 last:mb-0 grid grid-cols-[4.5rem_1fr] gap-2 items-start">
+      <div className="flex items-start -mt-0.5">
         {avatar ? (
           <button type="button" className="cursor-pointer flex-shrink-0" onClick={() => onAvatarClick(avatar, name)}>
-            <img src={avatar} alt={name} className="w-7 h-7 rounded-full object-cover" />
+            <img src={avatar} alt={name} className="w-18 h-18 rounded-md object-cover" />
           </button>
         ) : (
-          <div className="w-7 h-7 rounded-full bg-indigo-600 flex items-center justify-center text-xs font-bold text-white flex-shrink-0">
+          <div className="w-18 h-18 rounded-md bg-indigo-600 flex items-center justify-center text-xl font-bold text-white flex-shrink-0">
             {name.charAt(0).toUpperCase()}
           </div>
         )}
-        <span className="text-xs font-semibold text-indigo-300">{name}</span>
       </div>
-      <div className="ml-9 prose prose-invert prose-sm">
-        <Markdown components={markdownComponents} urlTransform={urlTransform}>
-          {preprocessLorebookImages(content)}
-        </Markdown>
+      <div className="min-w-0">
+        <span className="text-xs font-semibold text-indigo-300">{name}</span>
+        <div className="prose prose-invert prose-sm">
+          <Markdown components={markdownComponents} urlTransform={urlTransform}>
+            {preprocessLorebookImages(content)}
+          </Markdown>
+        </div>
       </div>
     </div>
   );
